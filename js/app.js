@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   "use strict";
 
   const DATA = window.APP_DATA;
@@ -15,6 +15,11 @@
     avatar: ""
   };
   let expSeq = 0;
+  let pendingSync = 0;
+  const previewCache = {};
+  let exporting = false;
+  let avatarBusy = false;
+  let avatarGeneration = 0;
 
   /* ---------------- toast ---------------- */
   const toastEl = $("#toast");
@@ -29,6 +34,8 @@
   /* ---------------- custom select ---------------- */
   function createSelect(host, options, opts) {
     opts = opts || {};
+    // Dynamic selects must share the same host contract as static selects.
+    host.classList.add("select-host");
     const placeholder = host.dataset.placeholder || "Chọn";
     const clearable = host.dataset.clearable === "true";
     host.classList.toggle("clearable", clearable);
@@ -133,9 +140,9 @@
     }
 
     api.setValue = function (val, silent) {
-      value = val || "";
+      value = options.includes(val) ? val : "";
       syncTrigger();
-      if (!silent && typeof opts.onChange === "function") opts.onChange(value);
+      if (!silent) { if (typeof opts.onChange === "function") opts.onChange(value); scheduleSync(); }
       renderOptions(searchInput ? searchInput.value : "");
     };
     api.setOptions = function (newOptions) {
@@ -161,15 +168,92 @@
     return api;
   }
 
+  /* Editable position: the input itself is the source of truth. */
+  function createPositionSelect(host, options) {
+    const normal = v => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+    const trigger = document.createElement("div");
+    trigger.className = "select-trigger position-trigger";
+    const input = document.createElement("input");
+    input.type = "text"; input.id = "position"; input.autocomplete = "off";
+    input.placeholder = "Nhập hoặc tìm vị trí ứng tuyển";
+    input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", "position-options"); input.setAttribute("aria-expanded", "false");
+    const toggle = document.createElement("button");
+    toggle.type = "button"; toggle.className = "position-toggle";
+    toggle.setAttribute("aria-label", "Mở danh sách vị trí ứng tuyển"); toggle.innerHTML = CHEVRON;
+    trigger.append(input, toggle);
+    const panel = document.createElement("div"); panel.className = "select-panel";
+    panel.id = "position-options"; panel.setAttribute("role", "listbox");
+    host.replaceChildren(trigger, panel);
+    let choices = [], active = -1;
+    const api = {};
+    function close() {
+      host.classList.remove("open"); input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant"); active = -1;
+    }
+    function choose(value) { api.setValue(value); close(); input.focus(); close(); }
+    function highlight(index) {
+      active = index;
+      choices.forEach((el,i) => { el.classList.toggle("selected", i === active); el.setAttribute("aria-selected", String(i === active)); });
+      if (choices[active]) {
+        input.setAttribute("aria-activedescendant", choices[active].id);
+        choices[active].scrollIntoView({block:"nearest"});
+      } else input.removeAttribute("aria-activedescendant");
+    }
+    function render(filter) {
+      const q = filter.trim(); const term = normal(q);
+      panel.replaceChildren(); choices = []; active = -1; input.removeAttribute("aria-activedescendant");
+      function add(label, value, custom) {
+        const el = document.createElement("div"); el.className = "select-option" + (custom ? " position-custom" : "");
+        el.id = "position-option-" + choices.length; el.setAttribute("role", "option"); el.setAttribute("aria-selected", "false");
+        el.textContent = label; el.dataset.value = value;
+        el.addEventListener("mousedown", e => e.preventDefault());
+        el.addEventListener("click", () => choose(value)); choices.push(el); panel.appendChild(el);
+      }
+      const matches = options.filter(v => !term || normal(v).includes(term));
+      matches.forEach(v => add(v, v, false));
+      if (q && !options.some(v => v === q)) add('Dùng vị trí tự nhập: ' + q, q, true);
+    }
+    function open(filter) {
+      closeAllSelects(host); render(filter); host.classList.add("open"); input.setAttribute("aria-expanded", "true");
+    }
+    input.addEventListener("focus", () => open(input.value));
+    input.addEventListener("click", () => { if (!host.classList.contains("open")) open(input.value); });
+    input.addEventListener("input", () => { open(input.value); scheduleSync(); });
+    input.addEventListener("blur", () => { close(); });
+    toggle.addEventListener("mousedown", e => e.preventDefault());
+    toggle.addEventListener("click", () => {
+      if (host.classList.contains("open")) close();
+      else { input.focus(); open(""); }
+    });
+    input.addEventListener("keydown", e => {
+      if (e.key === "Escape") { close(); return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault(); if (!host.classList.contains("open")) open(input.value);
+        if (choices.length) highlight(active < 0 ? (e.key === "ArrowDown" ? 0 : choices.length-1) : (active + (e.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length);
+      } else if (e.key === "Enter") {
+        e.preventDefault(); if (host.classList.contains("open") && choices[active]) choose(choices[active].dataset.value);
+        else { api.setValue(input.value); close(); }
+      }
+    });
+    api.setValue = function (v, silent) { input.value = typeof v === "string" ? v.trim() : ""; if (!silent) scheduleSync(); if (host.classList.contains("open")) render(input.value); };
+    api.clear = () => api.setValue("", true);
+    Object.defineProperty(api, "value", {get: () => input.value.trim()});
+    host._api = api; host._closeSelect = close;
+    return api;
+  }
+
   function closeAllSelects(except) {
     $$(".select-host.open, .multiselect-host.open").forEach(h => {
-      if (h !== except) h.classList.remove("open");
+      if (h !== except) { if (h._closeSelect) h._closeSelect(); else h.classList.remove("open"); }
     });
   }
 
   document.addEventListener("click", (e) => {
-    if (!e.target.closest(".select-host") && !e.target.closest(".multiselect-host")) closeAllSelects();
-    if (!e.target.closest(".datepicker")) closeAllDatepickers();
+    const path = e.composedPath();
+    const inside = selector => path.some(node => node instanceof Element && node.matches(selector));
+    if (!inside(".select-host,.multiselect-host")) closeAllSelects();
+    if (!inside(".datepicker")) closeAllDatepickers();
   });
 
   /* ---------------- datepicker ---------------- */
@@ -278,78 +362,109 @@
 
   /* ---------------- multiselect ---------------- */
   function createMultiselect(host, options, onChange) {
+    host.classList.add("multiselect-host");
     const placeholder = host.dataset.placeholder || "Chọn";
     let selected = [];
-
-    host.innerHTML = "";
-    const trigger = document.createElement("button");
-    trigger.type = "button";
+    host.replaceChildren();
+    const trigger = document.createElement("div");
     trigger.className = "multiselect-trigger";
+    const content = document.createElement("div");
+    content.className = "chips";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "multi-toggle";
+    toggle.id = "languages";
+    toggle.setAttribute("aria-label", "Chọn ngoại ngữ");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", "languages-options");
+    toggle.innerHTML = CHEVRON;
+    trigger.append(content, toggle);
     host.appendChild(trigger);
-
     const panel = document.createElement("div");
     panel.className = "select-panel";
+    panel.id = "languages-options";
+    panel.setAttribute("role", "group");
+    panel.setAttribute("aria-label", "Danh sách ngoại ngữ");
     host.appendChild(panel);
 
+    function setOpen(open) {
+      if (open) closeAllSelects(host);
+      host.classList.toggle("open", open);
+      toggle.setAttribute("aria-expanded", String(open));
+    }
+    host._closeSelect = () => setOpen(false);
+    function changed() {
+      renderTrigger();
+      renderPanel();
+      if (onChange) onChange(selected.slice());
+    }
     function renderTrigger() {
+      content.replaceChildren();
       if (!selected.length) {
-        trigger.innerHTML = '<span class="placeholder">' + placeholder + "</span>" +
-          '<span class="select-dropdown-wrap">' + CHEVRON + "</span>";
+        const label = document.createElement("span");
+        label.className = "placeholder";
+        label.textContent = placeholder;
+        content.appendChild(label);
         return;
       }
-      trigger.innerHTML = '<span class="chips"></span><span class="select-dropdown-wrap">' + CHEVRON + "</span>";
-      const chips = trigger.querySelector(".chips");
       selected.forEach(v => {
         const chip = document.createElement("span");
         chip.className = "chip";
-        chip.innerHTML = "<span></span> <button type=\"button\" aria-label=\"Xoá\">&times;</button>";
-        chip.firstChild.textContent = v;
-        chip.querySelector("button").addEventListener("click", (e) => {
+        const label = document.createElement("span");
+        label.textContent = v;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.setAttribute("aria-label", "Xoá " + v);
+        remove.textContent = "×";
+        remove.addEventListener("click", e => {
           e.stopPropagation();
           selected = selected.filter(x => x !== v);
-          renderTrigger();
-          renderPanel();
-          if (onChange) onChange(selected.slice());
+          changed();
+          toggle.focus();
         });
-        chips.appendChild(chip);
+        chip.append(label, remove);
+        content.appendChild(chip);
       });
     }
-
     function renderPanel() {
-      panel.innerHTML = "";
+      panel.replaceChildren();
       options.forEach(opt => {
-        const el = document.createElement("div");
-        const checked = selected.indexOf(opt) !== -1;
+        const el = document.createElement("button");
+        el.type = "button";
+        const checked = selected.includes(opt);
         el.className = "multi-option" + (checked ? " checked" : "");
-        el.innerHTML = '<span class="multi-box"></span><span></span>';
-        el.lastChild.textContent = opt;
+        el.setAttribute("aria-pressed", String(checked));
+        const box = document.createElement("span");
+        box.className = "multi-box";
+        box.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.textContent = opt;
+        el.append(box, label);
         el.addEventListener("click", () => {
-          if (selected.indexOf(opt) !== -1) selected = selected.filter(x => x !== opt);
-          else selected.push(opt);
-          renderTrigger();
-          renderPanel();
-          if (onChange) onChange(selected.slice());
+          const index = options.indexOf(opt);
+          selected = checked ? selected.filter(x => x !== opt) : [...selected, opt];
+          changed();
+          panel.children[index].focus({preventScroll:true});
         });
         panel.appendChild(el);
       });
     }
-
-    trigger.addEventListener("click", () => {
-      const isOpen = host.classList.contains("open");
-      closeAllSelects(host);
-      host.classList.toggle("open", !isOpen);
+    trigger.addEventListener("click", () => setOpen(!host.classList.contains("open")));
+    host.addEventListener("keydown", e => {
+      if (e.key === "Escape" && host.classList.contains("open")) {
+        e.preventDefault(); setOpen(false); toggle.focus();
+      }
+      if (e.key === "ArrowDown" && e.target === toggle) {
+        e.preventDefault(); setOpen(true); panel.firstElementChild?.focus();
+      }
     });
-
     renderTrigger();
     renderPanel();
-
     return {
       get value() { return selected.slice(); },
       set value(v) {
-        selected = (v || []).slice();
-        renderTrigger();
-        renderPanel();
-        if (onChange) onChange(selected.slice());
+        selected = [...new Set((Array.isArray(v) ? v : []).filter(x => options.includes(x)))];
+        changed();
       }
     };
   }
@@ -358,7 +473,7 @@
   const YEAR_OPTIONS = DATA.years;
   const selects = {};
 
-  selects.position = createSelect($('[data-select="position"]'), DATA.positions);
+  selects.position = createPositionSelect($('[data-select="position"]'), DATA.positions);
   selects.martialStatus = createSelect($('[data-select="martialStatus"]'), DATA.martialStatus);
   selects.country = createSelect($('[data-select="country"]'), DATA.countries);
   selects.folk = createSelect($('[data-select="folk"]'), DATA.folks);
@@ -370,7 +485,7 @@
     onChange: function (v) {
       const list = v ? YEAR_OPTIONS.filter(y => +y >= +v) : YEAR_OPTIONS;
       selects.toYear.setOptions(list);
-      selects.toYear.enable();
+      if (v) selects.toYear.enable(); else selects.toYear.disable();
     }
   });
   selects.toYear = createSelect($('[data-select="toYear"]'), YEAR_OPTIONS);
@@ -380,6 +495,7 @@
     onChange: function (name) {
       const p = PROVINCES.find(x => x.name === name);
       const districts = p ? p.districts : [];
+      selects.district.clear();
       selects.district.setOptions(districts.map(d => d.name));
       selects.ward.setOptions([]);
       if (districts.length) selects.district.enable(); else selects.district.disable();
@@ -399,12 +515,13 @@
     const wards = d ? d.wards : [];
     selects.ward.setOptions(wards.map(w => w.name));
     if (wards.length) selects.ward.enable(); else selects.ward.disable();
-    if (!silent) sync();
+    if (!silent) scheduleSync();
   };
 
-  createMultiselect($('[data-multi="languages"]'), DATA.languages, function (vals) {
+  const languageSelect = createMultiselect($('[data-multi="languages"]'), DATA.languages, function (vals) {
     state.languages = vals;
     renderLanguages();
+    scheduleSync();
   });
 
   initDatepicker($("#birthdate"));
@@ -421,29 +538,79 @@
   $("#addAvatarBtn").addEventListener("click", openFileDialog);
   $("#changeAvatarBtn").addEventListener("click", openFileDialog);
 
+  function setAvatar(data) {
+    state.avatar = data || "";
+    previewAvatar.src = state.avatar || DEFAULT_AVATAR;
+    if (state.avatar) avatarPreview.src = state.avatar; else avatarPreview.removeAttribute("src");
+    avatarEmpty.classList.toggle("hidden", !!state.avatar);
+    avatarPreviewWrap.classList.toggle("hidden", !state.avatar);
+  }
+
+  // Both the file picker and clipboard use the same validation and crop pipeline.
+  async function processAvatar(file) {
+    if (!file) return;
+    if (!/^(image\/(jpeg|png|webp|gif|bmp))$/.test(file.type)) { toast("Chọn ảnh JPG, PNG, WEBP, GIF hoặc BMP."); return; }
+    if (file.size > 5 * 1024 * 1024) { toast("Ảnh tối đa 5MB."); return; }
+    const generation = ++avatarGeneration;
+    avatarBusy = true;
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image(); img.src = url; await img.decode();
+      const w = img.naturalWidth, h = img.naturalHeight;
+      if (!w || !h || w * h > 40e6) throw new Error("Ảnh quá lớn hoặc không hợp lệ.");
+      const ratio = 38.6 / 51.6;
+      const sw = Math.min(w, h * ratio), sh = Math.min(h, w / ratio);
+      const scale = Math.min(1, 900 / Math.max(sw, sh));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(sw * scale)); canvas.height = Math.max(1, Math.round(sh * scale));
+      const ctx = canvas.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, (w-sw)/2, (h-sh)/2, sw, sh, 0, 0, canvas.width, canvas.height);
+      if (generation === avatarGeneration) { setAvatar(canvas.toDataURL("image/jpeg", 0.9)); return true; }
+    } catch (err) { if (generation === avatarGeneration) toast("Không xử lý được ảnh: " + err.message); }
+    finally { URL.revokeObjectURL(url); if (generation === avatarGeneration) avatarBusy = false; }
+    return false;
+  }
   avatarInput.addEventListener("change", () => {
     const file = avatarInput.files && avatarInput.files[0];
-    if (!file) return;
-    if (!file.type.startsWith("image/")) { toast("Vui lòng chọn file ảnh."); return; }
-    if (file.size > 5 * 1024 * 1024) { toast("Ảnh tối đa 5MB."); return; }
-    const reader = new FileReader();
-    reader.onload = () => {
-      state.avatar = reader.result;
-      previewAvatar.src = reader.result;
-      avatarPreview.src = reader.result;
-      avatarEmpty.classList.add("hidden");
-      avatarPreviewWrap.classList.remove("hidden");
-    };
-    reader.readAsDataURL(file);
+    avatarInput.value = "";
+    if (file) void processAvatar(file);
   });
 
+  const pasteAvatarBtn = $("#pasteAvatarBtn");
+  const isImage = type => /^image\/(jpeg|png|webp|gif|bmp)$/.test(type || "");
+  document.addEventListener("paste", event => {
+    // Preserve ordinary text pasting, and only accept images in the visible personal tab.
+    if ($("#step-0").hidden || !pasteAvatarBtn.getClientRects().length) return;
+    const clipboard = event.clipboardData;
+    if (!clipboard) return;
+    const item = Array.from(clipboard.items || []).find(i => i.kind === "file" && isImage(i.type));
+    const file = (item && item.getAsFile()) || Array.from(clipboard.files || []).find(f => isImage(f.type));
+    if (!file) return;
+    event.preventDefault();
+    void processAvatar(file).then(ok => { if (ok) toast("Đã dán ảnh chân dung."); });
+  });
+  pasteAvatarBtn.addEventListener("click", async () => {
+    pasteAvatarBtn.focus();
+    // Clipboard.read requires a secure context and may request browser permission.
+    // Ctrl+V uses the paste event instead, including when the read API is unavailable.
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+      toast("Copy ảnh rồi nhấn Ctrl + V (Mac: ⌘ + V)."); return;
+    }
+    try {
+      const entries = await navigator.clipboard.read();
+      for (const entry of entries) {
+        const type = entry.types.find(isImage);
+        if (type) {
+          const blob = await entry.getType(type);
+          if (await processAvatar(blob)) toast("Đã dán ảnh chân dung.");
+          return;
+        }
+      }
+      toast("Clipboard chưa có ảnh. Hãy copy ảnh rồi thử lại.");
+    } catch (err) { toast("Copy ảnh rồi nhấn Ctrl + V (Mac: ⌘ + V)."); }
+  });
   $("#removeAvatarBtn").addEventListener("click", () => {
-    state.avatar = "";
-    avatarInput.value = "";
-    previewAvatar.src = DEFAULT_AVATAR;
-    avatarPreview.removeAttribute("src");
-    avatarEmpty.classList.remove("hidden");
-    avatarPreviewWrap.classList.add("hidden");
+    avatarGeneration++; avatarBusy = false; avatarInput.value = ""; setAvatar("");
   });
 
   /* ---------------- dynamic rows ---------------- */
@@ -496,8 +663,8 @@
   const hobbyList = $("#hobbyList");
   const purposeList = $("#purposeList");
 
-  function renderHobbies() { reflow(hobbyList, state.hobbies, "hobby", "Nhập sở thích", sync); }
-  function renderPurposes() { reflow(purposeList, state.purposes, "purpose", "Mục tiêu", sync); }
+  function renderHobbies() { reflow(hobbyList, state.hobbies, "hobby", "Nhập sở thích", scheduleSync); }
+  function renderPurposes() { reflow(purposeList, state.purposes, "purpose", "Mục tiêu", scheduleSync); }
 
   $("#addHobbyBtn").addEventListener("click", () => {
     state.hobbies.push({ name: "", value: "" });
@@ -523,7 +690,7 @@
       companyName: "", positionAgo: "", desPositionAgo: ""
     });
     renderExperiences();
-    sync();
+    scheduleSync();
   }
 
   function renderExperiences() {
@@ -534,19 +701,19 @@
       box.dataset.id = item.id;
       box.innerHTML =
         '<div class="exp-dates">' +
-          '<label class="label full">Từ năm:</label>' +
-          '<div data-slot="fromMonth"></div>' +
-          '<div data-slot="fromYear"></div>' +
-          '<label class="label full">Đến năm:</label>' +
-          '<div data-slot="toMonth"></div>' +
-          '<div data-slot="toYear"></div>' +
+          '<label class="label full">Từ tháng / năm:</label>' +
+          '<div class="select-host" data-slot="fromMonth" data-placeholder="Chọn tháng"></div>' +
+          '<div class="select-host" data-slot="fromYear" data-placeholder="Chọn năm"></div>' +
+          '<label class="label full">Đến tháng / năm:</label>' +
+          '<div class="select-host" data-slot="toMonth" data-placeholder="Chọn tháng"></div>' +
+          '<div class="select-host" data-slot="toYear" data-placeholder="Chọn năm"></div>' +
         "</div>" +
         '<div><label class="label">Tên công ty:</label>' +
           '<input type="text" class="cv-input" data-field="companyName" placeholder="Tên công ty"><p class="err"></p></div>' +
         '<div><label class="label">Vị trí công việc:</label>' +
           '<input type="text" class="cv-input" data-field="positionAgo" placeholder="Bạn từng làm chức vụ gì?"><p class="err"></p></div>' +
         '<div><label class="label">Mô tả công việc:</label>' +
-          '<textarea class="cv-input" data-field="desPositionAgo" placeholder="Bạn đã làm gì tại công ty này?"></textarea><p class="err"></p></div>' +
+          '<textarea class="cv-input" data-field="desPositionAgo" placeholder="Nhập mô tả công việc; Enter để thêm dòng -"></textarea><p class="err"></p></div>' +
         '<div><button type="button" class="btn-trash">' +
           '<svg class="ico"><use href="#i-trash"></use></svg> Xoá công ty</button></div>';
 
@@ -554,7 +721,7 @@
         createSelect(slot, slot.dataset.slot.indexOf("Month") !== -1 ? DATA.months : YEAR_OPTIONS, {
           onChange: function (v) {
             item[slot.dataset.slot] = v;
-            sync();
+            scheduleSync();
           }
         });
         slot._api.setValue(item[slot.dataset.slot], true);
@@ -563,16 +730,36 @@
       box.querySelectorAll("[data-field]").forEach(inp => {
         const field = inp.dataset.field;
         inp.value = item[field] || "";
+        if (field === "desPositionAgo") {
+          const insertBulletLine = () => {
+            const start = inp.selectionStart, end = inp.selectionEnd;
+            const nextLine = inp.value.slice(end).split("\n", 1)[0];
+            // Avoid doubling a marker when splitting immediately before one.
+            inp.setRangeText(/^\s*[-•–—]\s/.test(nextLine) ? "\n" : "\n- ", start, end, "end");
+            inp.dispatchEvent(new Event("input", {bubbles:true}));
+          };
+          inp.addEventListener("keydown", e => {
+            if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+            e.preventDefault();
+            insertBulletLine();
+          });
+          // Virtual keyboards may dispatch beforeinput instead of keydown.
+          inp.addEventListener("beforeinput", e => {
+            if (e.isComposing || !e.cancelable || !["insertLineBreak", "insertParagraph"].includes(e.inputType)) return;
+            e.preventDefault();
+            insertBulletLine();
+          });
+        }
         inp.addEventListener("input", () => {
           item[field] = inp.value;
-          sync();
+          scheduleSync();
         });
       });
 
       box.querySelector(".btn-trash").addEventListener("click", () => {
         state.experiences = state.experiences.filter(x => x.id !== item.id);
         renderExperiences();
-        sync();
+        scheduleSync();
       });
 
       experienceList.appendChild(box);
@@ -585,7 +772,7 @@
   /* ---------------- preview sync ---------------- */
   function setTextBind(key, value) {
     $$('[data-bind="' + key + '"]').forEach(el => {
-      el.textContent = value || "";
+      if (el.textContent !== (value || "")) el.textContent = value || "";
       const row = el.closest(".cv-side-list > li, .cv-edu > li");
       if (row && row.children.length === 2) {
         const filled = [...row.querySelectorAll("[data-bind]")].some(n => n.textContent.trim());
@@ -618,7 +805,7 @@
       folk: selects.folk.value,
       phone: val("phone"),
       email: val("email"),
-      address: parts.join(", "),word: selects.word.value,
+      address: val("addressOverride") || parts.join(", "),word: selects.word.value,
       excel: selects.excel.value,
       degree: val("degree"),
       fromYear: selects.fromYear.value,
@@ -697,19 +884,50 @@
       const to = [e.toMonth, e.toYear].filter(Boolean).join("/");
       const time = from && to ? "Từ " + from + " đến " + to : from ? "Từ " + from : to ? "Đến " + to : "";
 
-      const rows = [];
-      if (time) rows.push(time);
-      if (e.companyName) rows.push(e.companyName);
-      if (e.positionAgo) rows.push(e.positionAgo);
-      if (e.desPositionAgo) rows.push(e.desPositionAgo);
-
-      rows.forEach((text, i) => {
+      if (time) {
         const li = document.createElement("li");
-        li.className = i === 0 && time ? "exp-time" : "exp-body";
-        li.textContent = text;
+        li.className = "exp-time";
+        li.textContent = time;
+        ul.appendChild(li);
+      }
+      const rows = [
+        ["Tên công ty:", e.companyName],
+        ["Vị trí công việc:", e.positionAgo],
+        ["Mô tả công việc:", e.desPositionAgo]
+      ];
+      rows.forEach(([label, value]) => {
+        if (!value || !value.trim()) return;
+        const li = document.createElement("li");
+        li.className = "exp-body";
+        const key = document.createElement("strong");
+        key.className = "exp-label";
+        key.textContent = label;
+        const val = document.createElement("span");
+        val.className = "exp-value";
+        if (label === "Mô tả công việc:") {
+          const lines = value.split(/\r?\n/).map(line => line.trim().replace(/^[-•–—](?:\s+|$)/, "").trim()).filter(Boolean);
+          if (!lines.length) return;
+          li.classList.add("exp-description");
+          val.textContent = lines.map(line => "- " + line).join("\n");
+          li.append(key, val);
+        } else {
+          val.textContent = value.trim();
+          li.append(key, document.createTextNode(" "), val);
+        }
         ul.appendChild(li);
       });
       wrap.appendChild(ul);
+    });
+  }
+
+  function updateSectionVisibility() {
+    $$(".cv-side-block").forEach(block => {
+      const items = [...block.querySelectorAll(".cv-side-list [data-bind], .cv-tags > :not(.muted)")];
+      block.hidden = !items.some(el => el.textContent.trim());
+    });
+    [["#previewPurposes", "li"], [".cv-edu", "[data-bind]"], ["#previewExperiences", ".exp-list li"]].forEach(([selector, item]) => {
+      const list = $(selector);
+      if (list) list.closest(".cv-section").hidden = ![...list.querySelectorAll(item)].some(el => el.textContent.trim());
     });
   }
 
@@ -718,70 +936,162 @@
     ["fullname", "position", "birthdate", "gender", "identify", "martialStatus", "country", "folk",
       "phone", "email", "address", "word", "excel", "degree", "fromYear", "toYear", "school",
       "major", "classification", "introducer"].forEach(k => setTextBind(k, v[k]));
-    renderHobbyPreview();
-    renderPurposePreview();
-    renderExperiencePreview();
+    [["hobbies", state.hobbies, renderHobbyPreview], ["purposes", state.purposes, renderPurposePreview], ["experiences", state.experiences, renderExperiencePreview]].forEach(([key, items, render]) => {
+      const signature = JSON.stringify(items);
+      if (previewCache[key] !== signature) { previewCache[key] = signature; render(); }
+    });
+    $("#previewContactLabel").textContent = v.email.startsWith("@") ? "Telegram" : "Email";
+    updateSectionVisibility();
   }
 
+  function scheduleSync() {
+    if (!pendingSync) pendingSync = requestAnimationFrame(() => { pendingSync = 0; sync(); });
+  }
+  function flushSync() { if (pendingSync) cancelAnimationFrame(pendingSync); pendingSync = 0; sync(); }
   $("#cvForm").addEventListener("input", (e) => {
-    if (e.target.matches('input[type="text"], textarea')) sync();
+    if (e.target.matches('input[type="text"], textarea') && !e.target.closest(".select-search")) scheduleSync();
   });
   $("#cvForm").addEventListener("change", (e) => {
-    if (e.target.matches('input[type="radio"]')) sync();
+    if (e.target.matches('input[type="radio"]')) scheduleSync();
   });
-  document.addEventListener("click", (e) => {
-    if (e.target.closest(".select-option") || e.target.closest(".multi-option")) sync();
-  });
+  $("#cvForm").addEventListener("submit", e => { e.preventDefault(); doExportPDF(); });
 
-  /* ---------------- submit ---------------- */
+  /* ---------------- validation ---------------- */
   function validate() {
-    const errs = [];
-    if (!$("#fullname").value.trim()) errs.push("Họ tên");
-    if (!selects.position.value) errs.push("Vị trí ứng tuyển");
-    if (!$("#phone").value.trim()) errs.push("Số điện thoại");
-    if (!selects.city.value) errs.push("Tỉnh/Thành phố");
-    if (errs.length) {
-      toast("Vui lòng nhập: " + errs.join(", "));
-      return false;
+    $$(".validation-error").forEach(el => el.remove());
+    $$('[aria-invalid="true"]').forEach(el => { el.removeAttribute("aria-invalid"); if ((el.getAttribute("aria-describedby") || "").startsWith("validation-")) el.removeAttribute("aria-describedby"); });
+    const errors = [];
+    function fail(el, message) {
+      if (!el) return;
+      const target = el.closest(".field, .exp-dates") || el.parentElement;
+      const hint = document.createElement("p"); hint.className = "validation-error";
+      hint.id = "validation-" + errors.length; hint.textContent = message;
+      hint.setAttribute("role", "alert"); target.appendChild(hint);
+      const focus = el.matches("input,textarea,button") ? el : el.querySelector("button") || el;
+      focus.setAttribute("aria-invalid", "true"); focus.setAttribute("aria-describedby", hint.id); errors.push({el:focus,message});
     }
+    const v = getFormValues();
+    const field = key => $('[data-select="' + key + '"]');
+    if (!v.fullname) fail($("#fullname"), "Nhập họ và tên.");
+    if (!v.position) fail($("#position"), "Nhập hoặc chọn vị trí ứng tuyển.");
+    const phone = v.phone.replace(/[ .()-]/g, "");
+    if (!/^\+?\d{7,15}$/.test(phone)) fail($("#phone"), "Nhập số điện thoại hợp lệ (7–15 chữ số, có thể có mã quốc gia).");
+    if (!selects.city.value && !$("#addressOverride").value.trim()) fail(field("city"), "Chọn tỉnh/thành phố hoặc nhập địa chỉ tự do.");
+    if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email) && !/^@[A-Za-z0-9_]{1,32}$/.test(v.email)) fail($("#email"), "Nhập email hợp lệ hoặc @username Telegram (chữ, số, dấu gạch dưới; tối đa 32 ký tự).");
+    if (v.birthdate) {
+      const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v.birthdate);
+      const date = m ? new Date(+m[3], +m[2]-1, +m[1]) : null;
+      if (!date || +m[3] < 1900 || date.getFullYear() !== +m[3] || date.getMonth() !== +m[2]-1 || date.getDate() !== +m[1] || date > new Date()) fail($("#birthdate"), "Ngày sinh không hợp lệ hoặc nằm trong tương lai.");
+    }
+    if (v.identify && !(/^(\d{9}|\d{12})$/.test(v.identify) || /^(?=[A-Za-z0-9]{5,20}$)(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]+$/.test(v.identify))) fail($("#identify"), "Nhập CCCD/CMND 9 hoặc 12 số, hoặc mã hộ chiếu gồm chữ và số (5–20 ký tự).");
+    if (v.fromYear && v.toYear && +v.toYear < +v.fromYear) fail(field("toYear"), "Năm kết thúc không được trước năm bắt đầu.");
+    state.experiences.forEach(e => {
+      const box = $('.exp-item[data-id="' + e.id + '"]');
+      if (!box) return;
+      const start = +e.fromYear * 12 + (DATA.months.indexOf(e.fromMonth) + 1 || 1);
+      const end = +e.toYear * 12 + (DATA.months.indexOf(e.toMonth) + 1 || 12);
+      if (e.fromMonth && !e.fromYear) fail($('[data-slot="fromYear"]', box), "Chọn năm bắt đầu.");
+      if (e.toMonth && !e.toYear) fail($('[data-slot="toYear"]', box), "Chọn năm kết thúc.");
+      if (e.fromYear && e.toYear && start > end) fail($('[data-slot="toYear"]', box), "Thời gian kết thúc không được trước thời gian bắt đầu.");
+    });
+    if (errors.length) { toast(errors[0].message); if (typeof window.revealCVField === "function") window.revealCVField(errors[0].el); errors[0].el.focus(); errors[0].el.scrollIntoView({block:"center"}); return false; }
     return true;
   }
 
-  function doExportPDF() {
+  /* Explicit local draft; no personal data is persisted without a click. */
+  const DRAFT_KEY = "pu88.cv.draft.v1";
+  const draftFields = ["fullname","birthdate","identify","phone","email","street","addressOverride","degree","school","major","introducer"];
+  function snapshot() {
+    return {version:1, fields:Object.fromEntries(draftFields.map(k => [k,$("#"+k).value])),
+      selects:Object.fromEntries(Object.keys(selects).map(k => [k,selects[k].value])),
+      gender:getFormValues().gender, hobbies:state.hobbies, purposes:state.purposes,
+      experiences:state.experiences, languages:state.languages, avatar:state.avatar};
+  }
+  function updateDraftStatus() {
+    try { const exists = !!localStorage.getItem(DRAFT_KEY); $("#restoreDraftBtn").disabled = !exists; $("#clearDraftBtn").disabled = !exists; }
+    catch (_) { $("#restoreDraftBtn").disabled = true; $("#clearDraftBtn").disabled = true; }
+  }
+  $("#saveDraftBtn").addEventListener("click", () => {
+    if (avatarBusy) { toast("Ảnh đang xử lý."); return; }
+    if (!confirm("Lưu dữ liệu cá nhân và ảnh CV trên trình duyệt này? Không nên lưu trên thiết bị dùng chung.")) return;
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(snapshot())); updateDraftStatus(); toast("Đã lưu bản nháp trên thiết bị này."); }
+    catch (_) { toast("Không lưu được bản nháp: bộ nhớ đầy hoặc bị chặn."); }
+  });
+  $("#restoreDraftBtn").addEventListener("click", () => {
+    if (!confirm("Khôi phục bản nháp sẽ thay thế nội dung đang nhập. Tiếp tục?")) return;
+    try {
+      const raw = JSON.parse(localStorage.getItem(DRAFT_KEY));
+      if (!raw || raw.version !== 1 || !raw.fields || !raw.selects) throw new Error("Bản nháp không hợp lệ.");
+      const clean = v => typeof v === "string" ? v : "";
+      const list = (v, prefix) => (Array.isArray(v) && v.length ? v : [{value:""}]).map((x,i) => ({name:prefix+(i+1), value:clean(x && x.value)}));
+      draftFields.forEach(k => $("#"+k).value = clean(raw.fields[k]));
+      ["position","martialStatus","country","folk","word","excel","classification","fromYear","toYear","city","district","ward"].forEach(k => selects[k].setValue(clean(raw.selects[k])));
+      $$('input[name="gender"]').forEach(el => el.checked = el.value === raw.gender);
+      state.hobbies = list(raw.hobbies,"hobby"); state.purposes = list(raw.purposes,"purpose");
+      state.experiences = (Array.isArray(raw.experiences) ? raw.experiences : []).map(e => {
+        const item = {id:expSeq++}; ["fromMonth","fromYear","toMonth","toYear","companyName","positionAgo","desPositionAgo"].forEach(k => item[k] = clean(e && e[k])); return item;
+      });
+      languageSelect.value = Array.isArray(raw.languages) ? raw.languages : [];
+      avatarGeneration++; avatarBusy = false;
+      setAvatar(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(clean(raw.avatar)) ? raw.avatar : "");
+      renderHobbies(); renderPurposes(); renderExperiences(); flushSync();
+      toast("Đã khôi phục bản nháp.");
+    } catch (err) { toast("Không khôi phục được bản nháp."); console.error(err); }
+  });
+  $("#clearDraftBtn").addEventListener("click", () => {
+    if (!confirm("Xoá bản nháp đã lưu trên trình duyệt? Nội dung đang nhập không bị xoá.")) return;
+    try { localStorage.removeItem(DRAFT_KEY); updateDraftStatus(); toast("Đã xoá bản nháp."); } catch (_) { toast("Không xoá được bản nháp."); }
+  });
+  updateDraftStatus();
+
+  async function doExportPDF() {
+    if (exporting) return;
+    if (avatarBusy) { toast("Ảnh đang xử lý, vui lòng thử lại."); return; }
     if (typeof window.exportCVPDF !== "function") { toast("Thiếu module xuất PDF."); return; }
     if (!validate()) return;
-    sync();
-    window.exportCVPDF().then(function () {
+    exporting = true;
+    const form = $("#cvForm");
+    form.inert = true;
+    const buttons = [$("#submitBtn"), $("#headerPdfBtn")].filter(Boolean);
+    buttons.forEach(b => { b.disabled = true; b.setAttribute("aria-busy", "true"); });
+    try {
+      flushSync();
+      // Decode the selected avatar before the PDF renderer reads the image.
+      if (previewAvatar.decode) {
+        try { await previewAvatar.decode(); } catch (err) { console.warn("Ảnh xem trước chưa tải được; vẫn tiếp tục xuất PDF.", err); }
+      }
+      await window.exportCVPDF();
       toast("Đã xuất file PDF, kiểm tra thư mục tải xuống.");
-    }).catch(function (err) {
-      console.error(err);
-      toast("Không thể xuất PDF: " + err.message);
-    });
+    } catch (err) { console.error(err); toast("Không thể xuất PDF: " + err.message); }
+    finally { exporting = false; form.inert = false; buttons.forEach(b => { b.disabled = false; b.removeAttribute("aria-busy"); }); }
   }
 
   $("#submitBtn").addEventListener("click", doExportPDF);
   var headerBtn = $("#headerPdfBtn");
   if (headerBtn) headerBtn.addEventListener("click", doExportPDF);
 
-  /* ---------------- fit A4 paper to column ---------------- */
+  /* ---------------- fit content-height CV to column ---------------- */
   (function initPaperFit() {
     const wrap = $("#paperWrap");
     const paper = $("#capture-cv");
     if (!wrap || !paper) return;
-    const BASE_W = 794, BASE_H = 1123;
+    const BASE_W = 794;
     let lastScale = 0;
 
     function fit() {
       const avail = wrap.clientWidth;
       if (!avail) return;
-      const MIN_SCALE = 0.62;
       let scale = Math.min(1, avail / BASE_W);
-      if (window.innerWidth < 768) scale = Math.min(1, Math.max(scale, MIN_SCALE));
-      if (Math.abs(scale - lastScale) < 0.001) return;
+      const fitBtn = $("#previewFitBtn");
+      if (window.innerWidth >= 1024 && fitBtn && fitBtn.getAttribute("aria-pressed") === "true") {
+        const viewport = wrap.parentElement;
+        const availableHeight = viewport.clientHeight - 16;
+        if (availableHeight > 0) scale = Math.min(scale, availableHeight / Math.max(1, paper.offsetHeight));
+      }
+      if (Math.abs(scale - lastScale) < 0.001) { wrap.style.height = Math.round(paper.offsetHeight * scale) + "px"; return; }
       lastScale = scale;
       const overflow = scale > avail / BASE_W;
       paper.style.width = BASE_W + "px";
-      paper.style.minHeight = BASE_H + "px";
       paper.style.transformOrigin = overflow ? "top left" : "top center";
       paper.style.transform = "scale(" + scale + ")";
       paper.style.marginLeft = overflow ? "0" : "auto";
@@ -793,7 +1103,7 @@
     fit();
     window.addEventListener("resize", fit);
     if (typeof ResizeObserver !== "undefined") {
-      try { new ResizeObserver(fit).observe(wrap); } catch (e) { /* noop */ }
+      try { const observer = new ResizeObserver(fit); observer.observe(wrap); observer.observe(paper); } catch (e) { /* noop */ }
     }
   })();
 
@@ -817,12 +1127,13 @@
       if (!dragging) return;
       const rect = splitter.getBoundingClientRect();
       const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-      const min = 320;
+      const available = rect.width - gutter.offsetWidth;
+      const min = Math.min(440, available / 2);
       let x = clientX - rect.left;
-      x = Math.max(min, Math.min(rect.width - min, x));
-      const pct = (x / rect.width) * 100;
-      left.style.width = pct.toFixed(2) + "%";
-      right.style.width = (100 - pct).toFixed(2) + "%";
+      x = Math.max(min, Math.min(available - min, x));
+      const fraction = x / available;
+      left.style.width = `calc(${fraction * 100}% - ${fraction * gutter.offsetWidth}px)`;
+      right.style.width = `calc(${(1-fraction) * 100}% - ${(1-fraction) * gutter.offsetWidth}px)`;
     }
     function onUp() {
       if (!dragging) return;
@@ -838,6 +1149,6 @@
     document.addEventListener("touchend", onUp);
   })();
 
-  sync();
   renderLanguages();
+  flushSync();
 })();

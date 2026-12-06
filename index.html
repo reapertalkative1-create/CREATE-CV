@@ -1,11 +1,11 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tạo CV ứng tuyển - PU88</title>
-<meta name="description" content="Tạo CV ứng tuyển PU88 nhanh chóng, xuất file PDF chuẩn A4.">
-<link rel="icon" href="assets/logo-pu88.png">
+<meta name="description" content="Tạo CV ứng tuyển PU88 nhanh chóng, xuất file PDF tự co giãn theo nội dung.">
+<link rel="icon" type="image/png" href="assets/pu-icon.png">
 <link rel="stylesheet" href="css/fonts.css">
 <script src="assets/vendor/tailwind.js"></script>
 <style type="text/tailwindcss">
@@ -27,7 +27,7 @@
     --font-sans: "Nunito Sans", ui-sans-serif, system-ui, sans-serif;
   }
 </style>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=20261206-logo-restore">
 </head>
 <body class="bg-slate-100 text-slate-700 antialiased">
 
@@ -49,7 +49,7 @@
   <div class="mx-auto flex h-16 w-full max-w-[1600px] items-center gap-3 px-4 sm:px-6">
     <a href="#" class="flex items-center gap-2.5">
       <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15">
-        <img src="assets/logo-pu88.png" alt="PU88" class="h-6 w-auto">
+        <img src="assets/pu-icon.png" alt="" class="h-8 w-8 object-contain">
       </span>
       <span class="flex flex-col leading-none">
         <span class="text-lg font-black tracking-wide text-white">PU88</span>
@@ -61,48 +61,23 @@
         <svg class="h-3.5 w-3.5"><use href="#i-user"></use></svg>
         Ứng tuyển trực tuyến
       </span>
-      <button type="button" id="headerPdfBtn" class="btn-pdf-sm">
-        <svg class="h-4 w-4"><use href="#i-download"></use></svg>
-        <span class="hidden sm:inline">Xuất PDF</span>
-      </button>
     </div>
   </div>
 </header>
 
-<main class="mx-auto w-full max-w-[1600px] px-3 pb-10 pt-4 sm:px-6">
+<main class="workspace mx-auto w-full">
 
-  <section class="pu-hero mb-4">
-    <div class="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h1 class="text-xl font-black tracking-tight text-navy-900 sm:text-2xl">Tạo CV ứng tuyển tại PU88</h1>
-        <p class="mt-1 max-w-xl text-sm text-slate-500">
-          Điền thông tin bên dưới, xem trước CV chuẩn A4 và tải về file PDF để gửi cho PU88.
-        </p>
-      </div>
-      <div class="flex shrink-0 items-center gap-3">
-        <div class="pu-hero-badge">
-          <span class="text-2xl font-black text-pu-600">01</span>
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Điền thông tin</span>
-        </div>
-        <div class="pu-hero-badge">
-          <span class="text-2xl font-black text-pu-600">02</span>
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Xem trước A4</span>
-        </div>
-        <div class="pu-hero-badge">
-          <span class="text-2xl font-black text-pu-600">03</span>
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Tải PDF</span>
-        </div>
-      </div>
-    </div>
-    <img src="assets/logo-pu88.png" alt="" aria-hidden="true" class="pu-hero-mark">
-  </section>
-
-  <div class="splitter" id="splitter">
+<div class="mobile-view-switch" role="group" aria-label="Chế độ hiển thị"><button type="button" id="editViewBtn" aria-pressed="true">Nhập thông tin</button><button type="button" id="previewViewBtn" aria-pressed="false">Xem trước CV</button></div>
+  <div class="splitter" id="splitter" data-mobile-view="edit">
     <section class="panel panel-left" id="panelLeft">
+      <div class="editor-heading"><div><h1>Tạo hồ sơ ứng tuyển</h1><p id="stepStatus">Bước 1 / 5 · Cá nhân</p></div><span class="editor-live">Xem trước trực tiếp</span></div><nav class="step-tabs" role="tablist" aria-label="Các nhóm thông tin CV"><button type="button" role="tab" id="tab-0" aria-controls="step-0" aria-selected="true" tabindex="0" data-step="0"><span>01</span>Cá nhân</button><button type="button" role="tab" id="tab-1" aria-controls="step-1" aria-selected="false" tabindex="-1" data-step="1"><span>02</span>Địa chỉ</button><button type="button" role="tab" id="tab-2" aria-controls="step-2" aria-selected="false" tabindex="-1" data-step="2"><span>03</span>Học vấn & kỹ năng</button><button type="button" role="tab" id="tab-3" aria-controls="step-3" aria-selected="false" tabindex="-1" data-step="3"><span>04</span>Kinh nghiệm</button><button type="button" role="tab" id="tab-4" aria-controls="step-4" aria-selected="false" tabindex="-1" data-step="4"><span>05</span>Bổ sung & HR</button></nav>
       <div class="panel-inner">
         <form class="form" id="cvForm" novalidate autocomplete="off">
-
-          <div class="cv-card">
+<details class="draft-menu"><summary>Bản nháp trên thiết bị <span>Tuỳ chọn</span></summary>
+            <div class="cv-card-body"><p class="draft-note">Không tự động lưu hồ sơ. Chỉ lưu nếu bạn đồng ý; tránh sử dụng trên máy dùng chung.</p>
+              <div class="draft-actions"><button type="button" class="btn-outline" id="saveDraftBtn">Lưu bản nháp</button><button type="button" class="btn-outline" id="restoreDraftBtn">Khôi phục</button><button type="button" class="btn-ghost-danger" id="clearDraftBtn">Xoá bản nháp</button></div>
+            </div></details>
+<section class="editor-step" id="step-0" role="tabpanel" aria-labelledby="tab-0"><div class="cv-card">
             <h2 class="cv-card-title"><span class="cv-card-dot"></span>Ảnh chân dung</h2>
             <div class="cv-card-body">
               <div class="avatar-field">
@@ -121,21 +96,23 @@
                     <svg class="ico"><use href="#i-camera"></use></svg> Thêm ảnh 4x6
                   </button>
                 </div>
+                <div class="avatar-paste-controls">
+                  <button type="button" class="btn-outline avatar-paste-btn" id="pasteAvatarBtn" aria-describedby="avatarPasteHint">Dán ảnh (Ctrl + V)</button>
+                  <p id="avatarPasteHint">Copy ảnh rồi nhấn Ctrl + V tại tab Cá nhân. Trên Mac dùng ⌘ + V.</p>
+                </div>
               </div>
             </div>
-          </div>
-
-          <div class="cv-card">
+          </div><div class="cv-card">
             <h2 class="cv-card-title"><span class="cv-card-dot"></span>Thông tin ứng viên</h2>
             <div class="cv-card-body">
-              <div class="stack">
+              <div class="stack compact-fields">
                 <div class="field">
                   <label class="label" for="fullname">Họ và tên</label>
                   <input type="text" class="cv-input" id="fullname" name="fullname" placeholder="Nhập đầy đủ họ tên">
                 </div>
                 <div class="field">
                   <label class="label" for="position">Vị trí ứng tuyển</label>
-                  <div class="select-host" data-select="position" data-placeholder="Chọn vị trí ứng tuyển"></div>
+                  <div class="select-host" data-select="position" data-placeholder="Nhập hoặc tìm vị trí ứng tuyển"></div>
                 </div>
                 <div class="field">
                   <label class="label" for="birthdate">Ngày sinh</label>
@@ -181,21 +158,21 @@
                   </div>
                 </div>
                 <div class="field">
-                  <label class="label" for="email">Email</label>
+                  <label class="label" for="email">Email / Telegram</label>
                   <div class="inputgroup">
                     <span class="addon"><svg class="ico"><use href="#i-mail"></use></svg></span>
-                    <input type="text" class="cv-input" id="email" name="email" placeholder="Nhập email liên hệ">
+                    <input type="text" class="cv-input" id="email" name="email" placeholder="Email hoặc @username Telegram" autocapitalize="none" spellcheck="false">
                   </div>
                 </div>
               </div>
             </div>
-          </div>
-
-          <div class="cv-card">
+          </div></section>
+<section class="editor-step" id="step-1" role="tabpanel" aria-labelledby="tab-1" hidden><div class="cv-card">
             <h2 class="cv-card-title"><span class="cv-card-dot"></span>Địa chỉ</h2>
             <div class="cv-card-body">
-              <div class="stack">
-                <div class="field">
+              <div class="stack compact-fields">
+                <div class="field address-city">
+                  <p class="draft-note">Danh mục bên dưới sử dụng địa giới cũ. Với địa chỉ hành chính hiện hành hoặc nước ngoài, nhập địa chỉ tự do.</p>
                   <label class="label">Tỉnh / Thành phố</label>
                   <div class="select-host" data-select="city" data-placeholder="Chọn tỉnh thành" data-clearable="true"></div>
                 </div>
@@ -210,55 +187,14 @@
                 <div class="field">
                   <label class="label" for="street">Số nhà, đường, ấp/khu phố</label>
                   <input type="text" class="cv-input" id="street" name="street" placeholder="Ví dụ: 12 Nguyễn Trãi">
-                </div>
+                </div><div class="field"><label class="label" for="addressOverride">Địa chỉ tự do (thay thế danh mục)</label><input type="text" class="cv-input" id="addressOverride" name="addressOverride" placeholder="Nhập địa chỉ đầy đủ hiện hành hoặc nước ngoài"></div>
               </div>
             </div>
-          </div>
-
-          <div class="cv-card">
-            <h2 class="cv-card-title"><span class="cv-card-dot"></span>Sở thích</h2>
-            <div class="cv-card-body">
-              <div class="stack" id="hobbyList"></div>
-              <div class="center mt-3">
-                <button class="btn-outline" type="button" id="addHobbyBtn">
-                  <svg class="ico"><use href="#i-plus"></use></svg> Thêm sở thích
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="cv-card">
-            <h2 class="cv-card-title"><span class="cv-card-dot"></span>Tin học văn phòng</h2>
-            <div class="cv-card-body">
-              <div class="stack">
-                <div class="field">
-                  <label class="label" for="word">Kỹ năng Word</label>
-                  <div class="select-host" data-select="word" data-placeholder="Chọn mức độ thành thạo"></div>
-                </div>
-                <div class="field">
-                  <label class="label" for="excel">Kỹ năng Excel</label>
-                  <div class="select-host" data-select="excel" data-placeholder="Chọn mức độ thành thạo"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="cv-card">
-            <h2 class="cv-card-title"><span class="cv-card-dot"></span>Mục tiêu nghề nghiệp</h2>
-            <div class="cv-card-body">
-              <div class="stack" id="purposeList"></div>
-              <div class="center mt-3">
-                <button class="btn-outline" type="button" id="addPurposeBtn">
-                  <svg class="ico"><use href="#i-plus"></use></svg> Thêm mục tiêu
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="cv-card">
+          </div></section>
+<section class="editor-step" id="step-2" role="tabpanel" aria-labelledby="tab-2" hidden><div class="cv-card">
             <h2 class="cv-card-title"><span class="cv-card-dot"></span>Học vấn</h2>
             <div class="cv-card-body">
-              <div class="stack">
+              <div class="stack compact-fields">
                 <div class="field">
                   <label class="label" for="degree">Trình độ học vấn</label>
                   <input type="text" class="cv-input" id="degree" name="degree" placeholder="Ví dụ: Đại học">
@@ -291,9 +227,22 @@
                 </div>
               </div>
             </div>
-          </div>
-
-          <div class="cv-card">
+          </div><div class="cv-card">
+            <h2 class="cv-card-title"><span class="cv-card-dot"></span>Tin học văn phòng</h2>
+            <div class="cv-card-body">
+              <div class="stack compact-fields">
+                <div class="field">
+                  <label class="label" for="word">Kỹ năng Word</label>
+                  <div class="select-host" data-select="word" data-placeholder="Chọn mức độ thành thạo"></div>
+                </div>
+                <div class="field">
+                  <label class="label" for="excel">Kỹ năng Excel</label>
+                  <div class="select-host" data-select="excel" data-placeholder="Chọn mức độ thành thạo"></div>
+                </div>
+              </div>
+            </div>
+          </div></section>
+<section class="editor-step" id="step-3" role="tabpanel" aria-labelledby="tab-3" hidden><div class="cv-card">
             <h2 class="cv-card-title"><span class="cv-card-dot"></span>Kinh nghiệm làm việc</h2>
             <div class="cv-card-body">
               <div id="experienceList" class="stack"></div>
@@ -303,25 +252,43 @@
                 </button>
               </div>
             </div>
-          </div>
-
-          <div class="cv-card">
-            <h2 class="cv-card-title"><span class="cv-card-dot"></span>Người giới thiệu (HR)</h2>
+          </div></section>
+<section class="editor-step" id="step-4" role="tabpanel" aria-labelledby="tab-4" hidden><div class="cv-card">
+            <h2 class="cv-card-title"><span class="cv-card-dot"></span>Mục tiêu nghề nghiệp</h2>
+            <div class="cv-card-body">
+              <div class="stack" id="purposeList"></div>
+              <div class="center mt-3">
+                <button class="btn-outline" type="button" id="addPurposeBtn">
+                  <svg class="ico"><use href="#i-plus"></use></svg> Thêm mục tiêu
+                </button>
+              </div>
+            </div>
+          </div><div class="cv-card">
+            <h2 class="cv-card-title"><span class="cv-card-dot"></span>Sở thích</h2>
+            <div class="cv-card-body">
+              <div class="stack" id="hobbyList"></div>
+              <div class="center mt-3">
+                <button class="btn-outline" type="button" id="addHobbyBtn">
+                  <svg class="ico"><use href="#i-plus"></use></svg> Thêm sở thích
+                </button>
+              </div>
+            </div>
+          </div><div class="cv-card">
+            <h2 class="cv-card-title"><span class="cv-card-dot"></span>Nhân sự phụ trách (HR)</h2>
             <div class="cv-card-body">
               <div class="field">
-                <label class="label" for="introducer">Nhân sự giới thiệu</label>
-                <input type="text" class="cv-input" id="introducer" name="introducer" maxlength="50" placeholder="Nhập tên người giới thiệu">
+                <label class="label" for="introducer">Nhân sự phụ trách</label>
+                <input type="text" class="cv-input" id="introducer" name="introducer" maxlength="50" placeholder="Nhập tên nhân sự phụ trách">
               </div>
-              <p class="commitment">Tất cả thông tin trên đều là sự thật. Nếu thông tin bị sai lệch hoặc giả mạo, tôi xin chịu hoàn toàn trách nhiệm trước pháp luật.</p>
+              <p class="commitment">Tất cả thông tin trên đều là sự thật. Nếu thông tin bị sai lệch hoặc giả mạo, tôi xin chịu hoàn toàn trách nhiệm của công ty.</p>
             </div>
-          </div>
-
+          </div></section>
         </form>
       </div>
 
       <div class="submit-bar">
         <div class="submit-bar-inner">
-          <span class="submit-hint">CV sẽ được xuất dưới dạng PDF A4</span>
+          <div class="step-controls"><button type="button" class="step-prev" id="prevStepBtn" disabled>‹ Quay lại</button><button type="button" class="step-next" id="nextStepBtn">Tiếp theo ›</button></div>
           <button class="btn-pdf" type="button" id="submitBtn">
             <svg class="ico"><use href="#i-download"></use></svg>
             <span>Xuất file PDF</span>
@@ -337,7 +304,7 @@
     <section class="panel panel-right" id="panelRight">
       <div class="preview-bar">
         <span class="preview-bar-title">Xem trước CV</span>
-        <span class="preview-bar-badge">A4 · 210 × 297 mm</span>
+        <div class="preview-actions"><span class="preview-bar-badge">CV · Chiều cao tự động</span><button type="button" id="previewFitBtn" aria-pressed="false" title="Đổi chế độ thu phóng CV">Vừa chiều rộng</button></div>
       </div>
       <div class="preview-scroll">
         <div class="paper-wrap" id="paperWrap">
@@ -364,7 +331,7 @@
                 <h2 class="cv-side-title">Liên lạc</h2>
                 <ul class="cv-side-list">
                   <li><span class="cv-side-k">Điện thoại</span><span class="cv-side-v" data-bind="phone"></span></li>
-                  <li><span class="cv-side-k">Email</span><span class="cv-side-v" data-bind="email"></span></li>
+                  <li><span class="cv-side-k" id="previewContactLabel">Email</span><span class="cv-side-v" data-bind="email"></span></li>
                   <li><span class="cv-side-k">Địa chỉ</span><span class="cv-side-v" data-bind="address"></span></li>
                 </ul>
               </div>
@@ -389,12 +356,13 @@
             </aside>
 
             <div class="cv-main">
+              <img src="assets/logo-watermark.png" alt="" class="cv-watermark" aria-hidden="true">
               <header class="cv-head">
                 <div>
                   <h1 class="cv-name" data-bind="fullname"></h1>
                   <p class="cv-role" data-bind="position"></p>
                 </div>
-                <img src="assets/logo-pu88.png" alt="PU88" class="cv-brand">
+                <img src="assets/logo-cv.png" alt="PU88" class="cv-brand">
               </header>
 
               <section class="cv-section">
@@ -420,11 +388,11 @@
 
               <section class="cv-section">
                 <h2 class="cv-sec-title">Tự đánh giá bản thân</h2>
-                <p class="cv-commit">Tất cả thông tin trên đều là sự thật. Nếu thông tin bị sai lệch hoặc giả mạo, tôi xin chịu hoàn toàn trách nhiệm trước pháp luật.</p>
+                <p class="cv-commit">Tất cả thông tin trên đều là sự thật. Nếu thông tin bị sai lệch hoặc giả mạo, tôi xin chịu hoàn toàn trách nhiệm của công ty.</p>
               </section>
 
               <footer class="cv-foot">
-                <span>Người giới thiệu: <strong data-bind="introducer"></strong></span>
+                <span>Nhân sự phụ trách: <strong data-bind="introducer"></strong></span>
                 <span class="cv-foot-brand">PU88</span>
               </footer>
             </div>
@@ -440,7 +408,7 @@
   <div class="mx-auto flex w-full max-w-[1600px] flex-col items-center justify-between gap-3 px-4 py-6 sm:flex-row sm:px-6">
     <div class="flex items-center gap-2.5">
       <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15">
-        <img src="assets/logo-pu88.png" alt="PU88" class="h-5 w-auto">
+        <img src="assets/pu-icon.png" alt="" class="h-7 w-7 object-contain">
       </span>
       <div class="leading-tight">
         <p class="text-sm font-black tracking-wide text-white">PU88</p>
@@ -456,7 +424,8 @@
 <script src="assets/vendor/jspdf.umd.min.js"></script>
 <script src="js/data.js?v=20261206-future-years"></script>
 <script src="js/provinces.js"></script>
-<script src="js/app.js"></script>
-<script src="js/pdf.js"></script>
+<script src="js/app.js?v=20261206-avatar-paste"></script>
+<script src="js/pdf.js?v=20261206-filename"></script>
+<script src="js/layout.js?v=20261206-position-combo"></script>
 </body>
 </html>
