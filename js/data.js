@@ -127,7 +127,15 @@ window.APP_DATA = {
   ],
   years: (function(){
     var out = [];
-    for (var y = 2026; y >= 1970; y--) out.push(String(y));
+    // Include future years for study and employment periods.
+    var lastYear = new Date().getFullYear() + 10;
+    for (var y = lastYear; y >= 1970; y--) out.push(String(y));
     return out;
   })()
 };
+
+// Keep the copyright year current on every page load.
+if (typeof document !== "undefined") {
+  var copyrightYear = document.getElementById("copyrightYear");
+  if (copyrightYear) copyrightYear.textContent = String(new Date().getFullYear());
+}
